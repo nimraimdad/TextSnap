@@ -552,7 +552,7 @@ class _ResultScreenState extends State<ResultScreen> {
   }
 }
 
-// ============ HISTORY SCREEN ============
+// ============ HISTORY SCREEN (WITH SEARCH) ============
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({Key? key}) : super(key: key);
 
@@ -561,71 +561,123 @@ class HistoryScreen extends StatefulWidget {
 }
 
 class _HistoryScreenState extends State<HistoryScreen> {
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<List<Map>>(
-      future: _database.query('scans', orderBy: 'timestamp DESC'),
-      builder: (context, snapshot) {
-        if (!snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
-        }
-
-        final scans = snapshot.data ?? [];
-
-        if (scans.isEmpty) {
-          return const Center(
-            child: Text('No scan history yet'),
-          );
-        }
-
-        return ListView.builder(
-          itemCount: scans.length,
-          itemBuilder: (context, index) {
-            final scan = scans[index];
-            final timestamp = DateTime.parse(scan['timestamp'] as String);
-            final formattedDate =
-                '${timestamp.day}/${timestamp.month}/${timestamp.year} ${timestamp.hour}:${timestamp.minute}';
-
-            return ListTile(
-              leading: Image.file(
-                File(scan['imagePath'] as String),
-                width: 50,
-                height: 50,
-                fit: BoxFit.cover,
+    return Column(
+      children: [
+        // Search Bar
+        Padding(
+          padding: const EdgeInsets.all(16.0),
+          child: TextField(
+            controller: _searchController,
+            onChanged: (value) {
+              setState(() {
+                _searchQuery = value.toLowerCase();
+              });
+            },
+            decoration: InputDecoration(
+              hintText: 'Search scans...',
+              prefixIcon: const Icon(Icons.search),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
               ),
-              title: Text(
-                (scan['text'] as String).length > 50
-                    ? '${(scan['text'] as String).substring(0, 50)}...'
-                    : scan['text'] as String,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 12,
               ),
-              subtitle: Text(formattedDate),
-              trailing: IconButton(
-                icon: const Icon(Icons.delete),
-                onPressed: () async {
-                  await _database.delete(
-                    'scans',
-                    where: 'id = ?',
-                    whereArgs: [scan['id']],
-                  );
-                  setState(() {});
-                },
-              ),
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) =>
-                        ScanDetailScreen(scan: scan as Map<String, dynamic>),
-                  ),
+            ),
+          ),
+        ),
+        // History List
+        Expanded(
+          child: FutureBuilder<List<Map>>(
+            future: _database.query('scans', orderBy: 'timestamp DESC'),
+            builder: (context, snapshot) {
+              if (!snapshot.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+
+              final allScans = snapshot.data ?? [];
+
+              // Filter by search query
+              final filteredScans = allScans.where((scan) {
+                final text = (scan['text'] as String).toLowerCase();
+                return text.contains(_searchQuery);
+              }).toList();
+
+              if (allScans.isEmpty) {
+                return const Center(
+                  child: Text('No scan history yet'),
                 );
-              },
-            );
-          },
-        );
-      },
+              }
+
+              if (filteredScans.isEmpty && _searchQuery.isNotEmpty) {
+                return Center(
+                  child: Text('No scans found for "$_searchQuery"'),
+                );
+              }
+
+              return ListView.builder(
+                itemCount: filteredScans.length,
+                itemBuilder: (context, index) {
+                  final scan = filteredScans[index];
+                  final timestamp =
+                      DateTime.parse(scan['timestamp'] as String);
+                  final formattedDate =
+                      '${timestamp.day}/${timestamp.month}/${timestamp.year} ${timestamp.hour}:${timestamp.minute}';
+
+                  return ListTile(
+                    leading: Image.file(
+                      File(scan['imagePath'] as String),
+                      width: 50,
+                      height: 50,
+                      fit: BoxFit.cover,
+                    ),
+                    title: Text(
+                      (scan['text'] as String).length > 50
+                          ? '${(scan['text'] as String).substring(0, 50)}...'
+                          : scan['text'] as String,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(formattedDate),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete),
+                      onPressed: () async {
+                        await _database.delete(
+                          'scans',
+                          where: 'id = ?',
+                          whereArgs: [scan['id']],
+                        );
+                        setState(() {});
+                      },
+                    ),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => ScanDetailScreen(
+                              scan: scan as Map<String, dynamic>),
+                        ),
+                      );
+                    },
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ],
     );
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 }
 
